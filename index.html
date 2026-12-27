@@ -7,9 +7,9 @@
     <title>Smart Room Asrama — Dashboard IoT</title>
 
     <!-- PWA Manifest & Icons -->
-    <link rel="manifest" href="manifest.json">
-    <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
 
     <!-- Meta Tag PWA (Progressive Web App) -->
     <meta name="theme-color" content="#0f172a" />
@@ -18,10 +18,6 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SmartRoom" />
-
-    <!-- Inline Web App Manifest (Data URI) agar siap Add to Home Screen -->
-    <link rel="manifest"
-        href='data:application/manifest+json,{"name":"Smart Room Asrama","short_name":"SmartRoom","start_url":".","display":"standalone","background_color":"#0b1120","theme_color":"#0f172a","icons":[{"src":"https://placehold.co/192x192/0f172a/22d3ee?text=SR","sizes":"192x192","type":"image/png"},{"src":"https://placehold.co/512x512/0f172a/22d3ee?text=SmartRoom","sizes":"512x512","type":"image/png"}]}' />
 
     <!-- Google Font: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -57,7 +53,6 @@
     <script src="https://unpkg.com/lucide@latest"></script>
 
     <style>
-        /* Styling tambahan halus untuk scrollbar, animasi pulse, dan toggle switch */
         body {
             background-color: #0b1120;
             background-image:
@@ -124,7 +119,7 @@
 
 <body class="text-slate-100 min-h-screen font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
 
-    <!-- Toast Notifikasi (pengganti alert) -->
+    <!-- Toast Notifikasi -->
     <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
     </div>
 
@@ -276,7 +271,7 @@
                 </div>
             </div>
 
-            <!-- Estimasi Arus & Status Kelistrikan -->
+            <!-- Estimasi Arus -->
             <div class="glass-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
                 <div class="flex items-center justify-between mb-3">
                     <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Estimasi Arus</span>
@@ -734,10 +729,8 @@
 
     <!-- JAVASCRIPT UTAMA -->
     <script>
-        // Inisialisasi ikon Lucide
         lucide.createIcons();
 
-        // --- KONFIGURASI DEFAULT ---
         const DEFAULT_FIREBASE_URL = 'https://smartroomasrama-default-rtdb.firebaseio.com/smartroom/sensor.json';
         let firebaseUrl = localStorage.getItem('sr_firebase_url') || DEFAULT_FIREBASE_URL;
         let pollIntervalSec = parseInt(localStorage.getItem('sr_interval') || '3', 10);
@@ -745,7 +738,6 @@
         let isPaused = false;
         let pollTimer = null;
 
-        // State data terbaru
         let currentData = {
             t_kr: 28.5, h_kr: 80.0, l_kr: 86,
             t_kn: 28.2, h_kn: 83.8, l_kn: 227,
@@ -756,7 +748,6 @@
             auto: true
         };
 
-        // Riwayat grafik (maksimal 20 titik)
         const MAX_POINTS = 20;
         const chartLabels = [];
         const tempKiriHistory = [];
@@ -764,7 +755,6 @@
         const powerHistory = [];
         const voltageHistory = [];
 
-        // --- INISIALISASI CHART.JS ---
         const commonGridColor = 'rgba(148, 163, 184, 0.1)';
         const commonTickColor = '#94a3b8';
 
@@ -871,7 +861,6 @@
             }
         });
 
-        // --- FUNGSI NOTIFIKASI TOAST ---
         function showToast(message, type = 'info') {
             const container = document.getElementById('toastContainer');
             const colors = {
@@ -889,7 +878,6 @@
             }, 2800);
         }
 
-        // --- FUNGSI SALIN TEKS (COMPATIBLE IFRAME) ---
         function copyText(elementId) {
             const text = document.getElementById(elementId).textContent;
             const textarea = document.createElement('textarea');
@@ -907,7 +895,6 @@
             document.body.removeChild(textarea);
         }
 
-        // --- UPDATE STATUS KONEKSI ---
         function setConnectionStatus(mode, label) {
             const dot = document.getElementById('connectionDot');
             const text = document.getElementById('connectionText');
@@ -925,13 +912,11 @@
             }
         }
 
-        // --- RENDER DATA KE UI ---
         function renderUI(data) {
             currentData = { ...currentData, ...data };
             const nowStr = new Date().toLocaleTimeString('id-ID', { hour12: false });
             document.getElementById('lastUpdatedText').textContent = nowStr;
 
-            // Listrik Utama (PZEM-004T)
             const v = Number(currentData.v) || 0;
             const p = Number(currentData.p) || 0;
             const currentA = v > 0 ? p / v : 0;
@@ -940,7 +925,6 @@
             document.getElementById('valPower').textContent = p.toFixed(1);
             document.getElementById('valCurrent').textContent = currentA.toFixed(2);
 
-            // Gauge bar Tegangan (180V - 260V)
             const vPercent = Math.min(100, Math.max(0, ((v - 180) / 80) * 100));
             document.getElementById('voltageGaugeBar').style.width = `${vPercent}%`;
             const vStatus = document.getElementById('voltageStatusText');
@@ -952,7 +936,6 @@
                 vStatus.className = 'text-amber-400 font-medium';
             }
 
-            // Gauge bar Daya (max 1000W)
             const pPercent = Math.min(100, Math.max(0, (p / 1000) * 100));
             document.getElementById('powerGaugeBar').style.width = `${pPercent}%`;
             const pStatus = document.getElementById('powerLoadText');
@@ -960,7 +943,6 @@
             else if (p < 500) pStatus.textContent = 'Sedang';
             else pStatus.textContent = 'Tinggi';
 
-            // Sensor Kamar Kiri & Kanan
             const tKr = Number(currentData.t_kr) || 0;
             const hKr = Number(currentData.h_kr) || 0;
             const lKr = Number(currentData.l_kr) || 0;
@@ -975,7 +957,6 @@
             document.getElementById('valHKn').textContent = hKn.toFixed(1);
             document.getElementById('valLKn').textContent = Math.round(lKn);
 
-            // Safe-State Indicator (>= 55°C)
             const maxTemp = Math.max(tKr, tKn);
             const safeBanner = document.getElementById('safeStateBanner');
             const safeCard = document.getElementById('safeStateCard');
@@ -1000,7 +981,6 @@
                 safeIcon.className = 'w-4 h-4 text-emerald-400';
             }
 
-            // Mode Auto vs Manual
             const isAuto = currentData.auto !== false;
             document.getElementById('toggleAutoMode').checked = isAuto;
             const modeLabel = document.getElementById('modeLabelText');
@@ -1018,7 +998,6 @@
                 }
             });
 
-            // Update tiap switch perangkat
             const devices = ['lmp_kr', 'kip_kr', 'stk_kr', 'lmp_kn', 'kip_kn', 'stk_kn'];
             devices.forEach(key => {
                 const isOn = Boolean(currentData[key]);
@@ -1052,10 +1031,8 @@
                 }
             });
 
-            // Update Log JSON
             document.getElementById('rawJsonOutput').textContent = JSON.stringify(currentData, null, 2);
 
-            // Update Grafik Riwayat
             chartLabels.push(nowStr);
             tempKiriHistory.push(tKr);
             tempKananHistory.push(tKn);
@@ -1078,7 +1055,6 @@
             lucide.createIcons();
         }
 
-        // --- GENERATOR DATA SIMULASI (DEMO MODE) ---
         function generateDemoData() {
             const jitter = (val, range) => +(val + (Math.random() - 0.5) * range).toFixed(1);
             const tKr = Math.max(24, Math.min(35, jitter(currentData.t_kr || 28.5, 0.8)));
@@ -1099,7 +1075,6 @@
             };
         }
 
-        // --- AMBIL DATA DARI FIREBASE ---
         async function fetchSensorData() {
             if (isDemoMode) {
                 setConnectionStatus('demo', 'Demo Mode');
@@ -1122,7 +1097,6 @@
             }
         }
 
-        // --- KIRIM PERINTAH KONTROL (PATCH KE FIREBASE) ---
         async function sendControlPatch(payloadObj) {
             document.getElementById('lastMqttPayload').textContent = JSON.stringify(payloadObj);
 
@@ -1146,7 +1120,6 @@
             }
         }
 
-        // --- EVENT LISTENERS ---
         document.getElementById('toggleAutoMode').addEventListener('change', (e) => {
             sendControlPatch({ auto: e.target.checked });
         });
@@ -1171,7 +1144,6 @@
             showToast(isPaused ? 'Auto-refresh dijeda' : 'Auto-refresh dilanjutkan', 'info');
         });
 
-        // Collapsible Panel Log & MQTT
         document.getElementById('btnToggleDebugPanel').addEventListener('click', () => {
             const body = document.getElementById('debugPanelBody');
             const chevron = document.getElementById('debugChevron');
@@ -1179,7 +1151,6 @@
             chevron.classList.toggle('rotate-180');
         });
 
-        // Modal Pengaturan
         const settingsModal = document.getElementById('settingsModal');
         const openSettings = () => {
             document.getElementById('inputFirebaseUrl').value = firebaseUrl;
@@ -1211,7 +1182,6 @@
             showToast('Pengaturan disimpan!', 'success');
         });
 
-        // Polling Loop
         function restartPolling() {
             if (pollTimer) clearInterval(pollTimer);
             fetchSensorData();
@@ -1220,17 +1190,12 @@
             }, pollIntervalSec * 1000);
         }
 
-        // Mulai saat halaman siap
         window.addEventListener('load', () => {
             restartPolling();
-        });
-
-        // Registrasi Service Worker untuk PWA
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
+            if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.register('./sw.js').catch(err => console.log('SW gagal:', err));
-            });
-        }
+            }
+        });
 
         // Tombol Install PWA
         let deferredPrompt;
@@ -1250,11 +1215,6 @@
                 if (btnInstall) btnInstall.style.display = 'none';
             }
             deferredPrompt = null;
-        }
-    </script>
-    <script>
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('sw.js');
         }
     </script>
 </body>
