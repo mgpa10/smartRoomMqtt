@@ -1,0 +1,15 @@
+{
+  "name": "Smart Room Asrama",
+  "short_name": "SmartRoom",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/1048/1048947.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
