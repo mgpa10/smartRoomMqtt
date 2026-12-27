@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Smart Room Asrama — Dashboard IoT</title>
+
+  <!-- Meta Tag PWA (Progressive Web App) -->
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Dashboard Monitoring & Kontrol Smart Room Asrama berbasis Arduino Mega, NodeMCU, MQTT, dan Firebase." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SmartRoom" />
+
+  <!-- Inline Web App Manifest (Data URI) agar siap Add to Home Screen -->
+  <link rel="manifest" href='data:application/manifest+json,{"name":"Smart Room Asrama","short_name":"SmartRoom","start_url":".","display":"standalone","background_color":"#0b1120","theme_color":"#0f172a","icons":[{"src":"https://placehold.co/192x192/0f172a/22d3ee?text=SR","sizes":"192x192","type":"image/png"},{"src":"https://placehold.co/512x512/0f172a/22d3ee?text=SmartRoom","sizes":"512x512","type":"image/png"}]}' />
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slatebg: '#0b1120',
+            cardbg: '#111a2e',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    /* Styling tambahan halus untuk scrollbar, animasi pulse, dan toggle switch */
+    body {
+      background-color: #0b1120;
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(6, 182, 212, 0.08) 0%, transparent 35%),
+        radial-gradient(circle at 85% 10%, rgba(16, 185, 129, 0.07) 0%, transparent 35%),
+        radial-gradient(circle at 50% 90%, rgba(244, 63, 94, 0.05) 0%, transparent 40%);
+      background-attachment: fixed;
+    }
+
+    .glass-card {
+      background: rgba(17, 26, 46, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    /* Custom Toggle Switch */
+    .toggle-checkbox:checked + .toggle-label {
+      background: linear-gradient(135deg, #06b6d4, #10b981);
+    }
+    .toggle-checkbox:checked + .toggle-label .toggle-dot {
+      transform: translateX(1.375rem);
+    }
+    .toggle-checkbox:disabled + .toggle-label {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.45);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="text-slate-100 min-h-screen font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Toast Notifikasi (pengganti alert) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- Banner Peringatan Safe-State (muncul otomatis jika suhu >= 55°C) -->
+  <div id="safeStateBanner" class="hidden sticky top-0 z-40 bg-rose-600/95 backdrop-blur border-b border-rose-400/40 px-4 py-3 text-white shadow-lg shadow-rose-900/30">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <i data-lucide="triangle-alert" class="w-5 h-5 animate-pulse shrink-0"></i>
+        <p class="text-sm font-semibold">
+          PERINGATAN SAFE-STATE! Terdeteksi suhu tinggi (<span id="safeStateTempText">--</span>°C ≥ 55°C). Periksa ruangan segera!
+        </p>
+      </div>
+      <span class="text-xs bg-white/20 px-2.5 py-1 rounded-full font-medium">Proteksi Aktif</span>
+    </div>
+  </div>
+
+  <!-- Kontainer Utama -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6">
+
+    <!-- 1. HEADER & STATUS BAR -->
+    <header class="glass-card rounded-2xl p-4 sm:p-5 shadow-xl shadow-black/20">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <!-- Brand & Status Koneksi -->
+        <div class="flex items-start sm:items-center gap-3.5">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-400/30 flex items-center justify-center shrink-0">
+            <i data-lucide="home" class="w-6 h-6 text-cyan-400"></i>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight bg-gradient-to-r from-white via-cyan-100 to-emerald-200 bg-clip-text text-transparent">
+                Smart Room Asrama
+              </h1>
+              <span id="connectionBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                <span id="connectionDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="connectionText">Menghubungkan...</span>
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>Monitoring 2 Kamar • PZEM-004T • Firebase REST</span>
+              <span class="hidden sm:inline text-slate-600">•</span>
+              <span class="inline-flex items-center gap-1 text-slate-300">
+                <i data-lucide="clock" class="w-3.5 h-3.5 text-cyan-400"></i>
+                Update: <strong id="lastUpdatedText" class="font-mono font-medium">--:--:--</strong>
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Kontrol Cepat Header -->
+        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <!-- Switch Mode Utama: Auto vs Manual -->
+          <div class="flex items-center gap-2.5 bg-slate-900/80 border border-slate-700/70 rounded-xl px-3.5 py-2">
+            <div class="text-right">
+              <p class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold leading-none">Mode Sistem</p>
+              <p id="modeLabelText" class="text-xs font-bold text-cyan-400 mt-0.5 leading-none">Otomatis</p>
+            </div>
+            <div class="relative inline-block w-11 h-6 shrink-0">
+              <input type="checkbox" id="toggleAutoMode" class="toggle-checkbox sr-only" checked />
+              <label for="toggleAutoMode" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+                <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Tombol Refresh Manual -->
+          <button id="btnManualRefresh" title="Refresh Data Sekarang" class="p-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition active:scale-95">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Tombol Pause/Resume Polling -->
+          <button id="btnTogglePause" title="Jeda / Lanjutkan Auto-Refresh" class="p-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition active:scale-95">
+            <i data-lucide="pause" id="pauseIcon" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Tombol Pengaturan (Modal) -->
+          <button id="btnOpenSettings" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-sm font-semibold transition active:scale-95">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Pengaturan</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. KARTU RINGKASAN LISTRIK UTAMA (PZEM-004T) -->
+    <section aria-label="Ringkasan Listrik Utama" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- Tegangan AC -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tegangan AC</span>
+          <div class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center">
+            <i data-lucide="zap" class="w-4 h-4 text-cyan-400"></i>
+          </div>
+        </div>
+        <div class="flex items-baseline gap-1.5">
+          <span id="valVoltage" class="text-3xl font-extrabold font-mono text-white">0.0</span>
+          <span class="text-sm font-semibold text-cyan-400">V</span>
+        </div>
+        <div class="mt-3">
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Rentang Normal (190–250V)</span>
+            <span id="voltageStatusText" class="text-emerald-400 font-medium">Normal</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="voltageGaugeBar" class="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 rounded-full transition-all duration-500" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Daya Aktif -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Daya Aktif</span>
+          <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center">
+            <i data-lucide="activity" class="w-4 h-4 text-amber-400"></i>
+          </div>
+        </div>
+        <div class="flex items-baseline gap-1.5">
+          <span id="valPower" class="text-3xl font-extrabold font-mono text-white">0.0</span>
+          <span class="text-sm font-semibold text-amber-400">W</span>
+        </div>
+        <div class="mt-3">
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Indikator Beban (Max 1000W)</span>
+            <span id="powerLoadText" class="text-amber-300 font-medium">Ringan</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="powerGaugeBar" class="h-full bg-gradient-to-r from-amber-500 to-rose-400 rounded-full transition-all duration-500" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Estimasi Arus & Status Kelistrikan -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Estimasi Arus</span>
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center">
+            <i data-lucide="gauge" class="w-4 h-4 text-emerald-400"></i>
+          </div>
+        </div>
+        <div class="flex items-baseline gap-1.5">
+          <span id="valCurrent" class="text-3xl font-extrabold font-mono text-white">0.00</span>
+          <span class="text-sm font-semibold text-emerald-400">A</span>
+        </div>
+        <p class="mt-3 text-xs text-slate-400 flex items-center gap-1.5">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span>Dihitung otomatis (P / V) • PZEM-004T</span>
+        </p>
+      </div>
+
+      <!-- Status Safe-State Suhu -->
+      <div id="safeStateCard" class="glass-card rounded-2xl p-4 sm:p-5 relative overflow-hidden border border-emerald-500/25">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Keamanan Suhu</span>
+          <div id="safeStateIconBg" class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center">
+            <i data-lucide="thermometer-sun" id="safeStateIcon" class="w-4 h-4 text-emerald-400"></i>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="safeStateBadgeText" class="text-2xl font-extrabold text-emerald-400">AMAN</span>
+        </div>
+        <p id="safeStateDescText" class="mt-3 text-xs text-slate-400">
+          Batas Safe-State: <strong class="text-slate-200">≥ 55.0°C</strong>
+        </p>
+      </div>
+    </section>
+
+    <!-- 3. KARTU MONITORING & KONTROL PER KAMAR -->
+    <section aria-label="Monitoring dan Kontrol Kamar" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+      <!-- KAMAR KIRI -->
+      <article class="glass-card rounded-2xl p-5 sm:p-6 shadow-lg shadow-black/15">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
+              <i data-lucide="door-open" class="w-5 h-5 text-cyan-400"></i>
+            </div>
+            <div>
+              <h2 class="text-lg font-bold text-white leading-tight">Kamar Kiri</h2>
+              <p class="text-xs text-slate-400">Sensor DHT22 & LDR • Node Kiri</p>
+            </div>
+          </div>
+          <span id="autoBadgeKiri" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+            <i data-lucide="sparkles" class="w-3 h-3"></i>
+            Lampu & Kipas: Auto
+          </span>
+        </div>
+
+        <!-- Nilai Sensor Kamar Kiri -->
+        <div class="grid grid-cols-3 gap-3 mb-5">
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-center">
+            <i data-lucide="thermometer" class="w-4 h-4 text-rose-400 mx-auto mb-1"></i>
+            <p class="text-[11px] text-slate-400">Suhu</p>
+            <p class="text-lg sm:text-xl font-bold font-mono text-white mt-0.5"><span id="valTKr">--</span><span class="text-xs text-rose-400 ml-0.5">°C</span></p>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-center">
+            <i data-lucide="droplets" class="w-4 h-4 text-cyan-400 mx-auto mb-1"></i>
+            <p class="text-[11px] text-slate-400">Kelembapan</p>
+            <p class="text-lg sm:text-xl font-bold font-mono text-white mt-0.5"><span id="valHKr">--</span><span class="text-xs text-cyan-400 ml-0.5">%</span></p>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-center">
+            <i data-lucide="sun" class="w-4 h-4 text-amber-400 mx-auto mb-1"></i>
+            <p class="text-[11px] text-slate-400">Cahaya (LDR)</p>
+            <p class="text-lg sm:text-xl font-bold font-mono text-white mt-0.5"><span id="valLKr">--</span></p>
+          </div>
+        </div>
+
+        <!-- Kontrol Perangkat Kamar Kiri -->
+        <div class="space-y-2.5">
+          <!-- Lampu Kiri -->
+          <div class="flex items-center justify-between bg-slate-900/55 hover:bg-slate-900/80 border border-slate-800/80 rounded-xl px-4 py-3 transition">
+            <div class="flex items-center gap-3">
+              <div id="iconBg_lmp_kr" class="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center transition-colors">
+                <i data-lucide="lightbulb" id="icon_lmp_kr" class="w-4 h-4 text-slate-400"></i>
+              </div>
+              <div>
+                <p class="text-sm font-semibold text-white">Lampu Kiri</p>
+                <p id="status_lmp_kr" class="text-xs text-slate-400">Mati</p>
+              </div>
+            </div>
+            <div class="relative inline-block w-11 h-6 shrink-0">
+              <input type="checkbox" id="sw_lmp_kr" data-key="lmp_kr" class="toggle-checkbox device-switch auto-managed sr-only" />
+              <label for="sw_lmp_kr" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+                <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Kipas Kiri -->
+          <div class="flex items-center justify-between bg-slate-900/55 hover:bg-slate-900/80 border border-slate-800/80 rounded-xl px-4 py-3 transition">
+            <div class="flex items-center gap-3">
+              <div id="iconBg_kip_kr" class="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center transition-colors">
+                <i data-lucide="fan" id="icon_kip_kr" class="w-4 h-4 text-slate-400"></i>
+              </div>
+              <div>
+                <p class="text-sm font-semibold text-white">Kipas Kiri</p>
+                <p id="status_kip_kr" class="text-xs text-slate-400">Mati</p>
+              </div>
+            </div>
+            <div class="relative inline-block w-11 h-6 shrink-0">
+              <input type="checkbox" id="sw_kip_kr" data-key="kip_kr" class="toggle-checkbox device-switch auto-managed sr-only" />
+              <label for="sw_kip_kr" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+                <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Stopkontak Kiri -->
+          <div class="flex items-center justify-between bg-slate-900/55 hover:bg-slate-900/80 border border-slate-800/80 rounded-xl px-4 py-3 transition">
+            <div class="flex items-center gap-3">
+              <div id="iconBg_stk_kr" class="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center transition-colors">
+                <i data-lucide="plug-zap" id="icon_stk_kr" class="w-4 h-4 text-slate-400"></i>
+              </div>
+              <div>
+                <p class="text-sm font-semibold text-white">Stopkontak Kiri</p>
+                <p id="status_stk_kr" class="text-xs text-slate-400">Mati • Kontrol Bebas</p>
+              </div>
+            </div>
+            <div class="relative inline-block w-11 h-6 shrink-0">
+              <input type="checkbox" id="sw_stk_kr" data-key="stk_kr" class="toggle-checkbox device-switch sr-only" />
+              <label for="sw_stk_kr" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+                <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- KAMAR KANAN -->
+      <article class="glass-card rounded-2xl p-5 sm:p-6 shadow-lg shadow-black/15">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+              <i data-lucide="door-closed" class="w-5 h-5 text-emerald-400"></i>
+            </div>
+            <div>
+              <h2 class="text-lg font-bold text-white leading-tight">Kamar Kanan</h2>
+              <p class="text-xs text-slate-400">Sensor DHT22 & LDR • Node Kanan</p>
+            </div>
+          </div>
+          <span id="autoBadgeKanan" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+            <i data-lucide="sparkles" class="w-3 h-3"></i>
+            Lampu & Kipas: Auto
+          </span>
+        </div>
+
+        <!-- Nilai Sensor Kamar Kanan -->
+        <div class="grid grid-cols-3 gap-3 mb-5">
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-center">
+            <i data-lucide="thermometer" class="w-4 h-4 text-rose-400 mx-auto mb-1"></i>
+            <p class="text-[11px] text-slate-400">Suhu</p>
+            <p class="text-lg sm:text-xl font-bold font-mono text-white mt-0.5"><span id="valTKn">--</span><span class="text-xs text-rose-400 ml-0.5">°C</span></p>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-center">
+            <i data-lucide="droplets" class="w-4 h-4 text-cyan-400 mx-auto mb-1"></i>
+            <p class="text-[11px] text-slate-400">Kelembapan</p>
+            <p class="text-lg sm:text-xl font-bold font-mono text-white mt-0.5"><span id="valHKn">--</span><span class="text-xs text-cyan-400 ml-0.5">%</span></p>
+          </div>
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-center">
+            <i data-lucide="sun" class="w-4 h-4 text-amber-400 mx-auto mb-1"></i>
+            <p class="text-[11px] text-slate-400">Cahaya (LDR)</p>
+            <p class="text-lg sm:text-xl font-bold font-mono text-white mt-0.5"><span id="valLKn">--</span></p>
+          </div>
+        </div>
+
+        <!-- Kontrol Perangkat Kamar Kanan -->
+        <div class="space-y-2.5">
+          <!-- Lampu Kanan -->
+          <div class="flex items-center justify-between bg-slate-900/55 hover:bg-slate-900/80 border border-slate-800/80 rounded-xl px-4 py-3 transition">
+            <div class="flex items-center gap-3">
+              <div id="iconBg_lmp_kn" class="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center transition-colors">
+                <i data-lucide="lightbulb" id="icon_lmp_kn" class="w-4 h-4 text-slate-400"></i>
+              </div>
+              <div>
+                <p class="text-sm font-semibold text-white">Lampu Kanan</p>
+                <p id="status_lmp_kn" class="text-xs text-slate-400">Mati</p>
+              </div>
+            </div>
+            <div class="relative inline-block w-11 h-6 shrink-0">
+              <input type="checkbox" id="sw_lmp_kn" data-key="lmp_kn" class="toggle-checkbox device-switch auto-managed sr-only" />
+              <label for="sw_lmp_kn" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+                <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Kipas Kanan -->
+          <div class="flex items-center justify-between bg-slate-900/55 hover:bg-slate-900/80 border border-slate-800/80 rounded-xl px-4 py-3 transition">
+            <div class="flex items-center gap-3">
+              <div id="iconBg_kip_kn" class="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center transition-colors">
+                <i data-lucide="fan" id="icon_kip_kn" class="w-4 h-4 text-slate-400"></i>
+              </div>
+              <div>
+                <p class="text-sm font-semibold text-white">Kipas Kanan</p>
+                <p id="status_kip_kn" class="text-xs text-slate-400">Mati</p>
+              </div>
+            </div>
+            <div class="relative inline-block w-11 h-6 shrink-0">
+              <input type="checkbox" id="sw_kip_kn" data-key="kip_kn" class="toggle-checkbox device-switch auto-managed sr-only" />
+              <label for="sw_kip_kn" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+                <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Stopkontak Kanan -->
+          <div class="flex items-center justify-between bg-slate-900/55 hover:bg-slate-900/80 border border-slate-800/80 rounded-xl px-4 py-3 transition">
+            <div class="flex items-center gap-3">
+              <div id="iconBg_stk_kn" class="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center transition-colors">
+                <i data-lucide="plug-zap" id="icon_stk_kn" class="w-4 h-4 text-slate-400"></i>
+              </div>
+              <div>
+                <p class="text-sm font-semibold text-white">Stopkontak Kanan</p>
+                <p id="status_stk_kn" class="text-xs text-slate-400">Mati • Kontrol Bebas</p>
+              </div>
+            </div>
+            <div class="relative inline-block w-11 h-6 shrink-0">
+              <input type="checkbox" id="sw_stk_kn" data-key="stk_kn" class="toggle-checkbox device-switch sr-only" />
+              <label for="sw_stk_kn" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+                <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- 4. GRAFIK REAL-TIME (CHART.JS) -->
+    <section aria-label="Grafik Real-Time" class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <!-- Grafik Garis: Suhu Kamar Kiri vs Kanan -->
+      <div class="glass-card rounded-2xl p-5 lg:col-span-2">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-base font-bold text-white">Perbandingan Suhu Real-Time</h3>
+            <p class="text-xs text-slate-400">Kamar Kiri vs Kamar Kanan (20 data terakhir)</p>
+          </div>
+          <span class="text-xs px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25 font-medium">°C</span>
+        </div>
+        <div class="relative h-64 w-full">
+          <canvas id="tempChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Grafik Batang: Perbandingan Intensitas Cahaya (LDR) -->
+      <div class="glass-card rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-base font-bold text-white">Intensitas Cahaya (LDR)</h3>
+            <p class="text-xs text-slate-400">Perbandingan Kiri vs Kanan</p>
+          </div>
+          <span class="text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25 font-medium">ADC</span>
+        </div>
+        <div class="relative h-64 w-full">
+          <canvas id="ldrChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Grafik Garis: Tren Daya Listrik & Tegangan -->
+      <div class="glass-card rounded-2xl p-5 lg:col-span-3">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-base font-bold text-white">Tren Daya Listrik (Watt) & Tegangan (Volt)</h3>
+            <p class="text-xs text-slate-400">Sensor PZEM-004T secara real-time</p>
+          </div>
+          <span class="text-xs px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 font-medium">W / V</span>
+        </div>
+        <div class="relative h-64 w-full">
+          <canvas id="powerChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. PANEL LOG JSON & MQTT HELPER (COLLAPSIBLE) -->
+    <section class="glass-card rounded-2xl overflow-hidden">
+      <button id="btnToggleDebugPanel" class="w-full px-5 py-4 flex items-center justify-between hover:bg-slate-800/40 transition text-left">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center">
+            <i data-lucide="terminal" class="w-4 h-4 text-cyan-400"></i>
+          </div>
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-white">Log JSON & MQTT Helper</h3>
+            <p class="text-xs text-slate-400">Data mentah Firebase & contoh payload topik MQTT untuk debugging</p>
+          </div>
+        </div>
+        <i data-lucide="chevron-down" id="debugChevron" class="w-5 h-5 text-slate-400 transition-transform duration-300"></i>
+      </button>
+
+      <div id="debugPanelBody" class="hidden border-t border-slate-800 p-5 space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- JSON Mentah Terakhir -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Data JSON Terakhir (Firebase)</span>
+              <button onclick="copyText('rawJsonOutput')" class="text-xs text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1 font-medium">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Salin
+              </button>
+            </div>
+            <pre id="rawJsonOutput" class="custom-scroll bg-slate-950/90 border border-slate-800 rounded-xl p-4 text-xs font-mono text-emerald-300 overflow-x-auto max-h-56">{}</pre>
+          </div>
+
+          <!-- MQTT Helper -->
+          <div class="space-y-3">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 block">Topik & Contoh Payload MQTT (HiveMQ)</span>
+
+            <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5">
+              <p class="text-[11px] text-slate-400 mb-1">Subscribe Data Sensor:</p>
+              <div class="flex items-center justify-between gap-2">
+                <code class="text-xs font-mono text-cyan-300 break-all">asrama/smartroom/sensor/data</code>
+              </div>
+            </div>
+
+            <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5">
+              <p class="text-[11px] text-slate-400 mb-1">Publish Perintah Kontrol:</p>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <code class="text-xs font-mono text-amber-300 break-all">asrama/smartroom/kontrol</code>
+              </div>
+              <p class="text-[11px] text-slate-400 mb-1">Payload Perintah Terakhir:</p>
+              <div class="flex items-center justify-between gap-2">
+                <code id="lastMqttPayload" class="text-xs font-mono text-rose-300 break-all">{"auto":true}</code>
+                <button onclick="copyText('lastMqttPayload')" class="text-xs text-cyan-400 hover:text-cyan-300 shrink-0 font-medium">Salin</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="text-center text-xs text-slate-500 pb-4">
+      Smart Room Asrama IoT Dashboard • Arduino Mega + NodeMCU ESP8266 + HiveMQ + Firebase
+    </footer>
+  </div>
+
+  <!-- MODAL PENGATURAN -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="glass-card rounded-2xl w-full max-w-md p-6 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between mb-5">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="settings" class="w-5 h-5 text-cyan-400"></i>
+          <h3 class="text-lg font-bold text-white">Pengaturan Koneksi</h3>
+        </div>
+        <button id="btnCloseSettings" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <label for="inputFirebaseUrl" class="block text-xs font-semibold text-slate-300 mb-1.5">URL Firebase Realtime Database (.json)</label>
+          <input type="url" id="inputFirebaseUrl" class="w-full bg-slate-900 border border-slate-700 focus:border-cyan-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-xs font-mono text-white" placeholder="https://.../sensor.json" />
+        </div>
+
+        <div>
+          <label for="inputInterval" class="block text-xs font-semibold text-slate-300 mb-1.5">Interval Refresh (Detik)</label>
+          <input type="number" id="inputInterval" min="1" max="60" value="3" class="w-full bg-slate-900 border border-slate-700 focus:border-cyan-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white" />
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-900/70 border border-slate-800 rounded-xl p-3.5">
+          <div>
+            <p class="text-sm font-semibold text-white">Mode Demo / Simulasi</p>
+            <p class="text-xs text-slate-400">Gunakan data simulasi jika Firebase offline</p>
+          </div>
+          <div class="relative inline-block w-11 h-6 shrink-0">
+            <input type="checkbox" id="toggleDemoMode" class="toggle-checkbox sr-only" />
+            <label for="toggleDemoMode" class="toggle-label block w-11 h-6 rounded-full bg-slate-700 cursor-pointer transition-colors duration-300">
+              <span class="toggle-dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform duration-300 shadow"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-6 flex items-center justify-end gap-2.5">
+        <button id="btnCancelSettings" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition">Batal</button>
+        <button id="btnSaveSettings" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 text-sm font-bold transition">Simpan & Terapkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JAVASCRIPT UTAMA -->
+  <script>
+    // Inisialisasi ikon Lucide
+    lucide.createIcons();
+
+    // --- KONFIGURASI DEFAULT ---
+    const DEFAULT_FIREBASE_URL = 'https://smartroomasrama-default-rtdb.firebaseio.com/smartroom/sensor.json';
+    let firebaseUrl = localStorage.getItem('sr_firebase_url') || DEFAULT_FIREBASE_URL;
+    let pollIntervalSec = parseInt(localStorage.getItem('sr_interval') || '3', 10);
+    let isDemoMode = localStorage.getItem('sr_demo_mode') === 'true';
+    let isPaused = false;
+    let pollTimer = null;
+
+    // State data terbaru
+    let currentData = {
+      t_kr: 28.5, h_kr: 80.0, l_kr: 86,
+      t_kn: 28.2, h_kn: 83.8, l_kn: 227,
+      v: 233.8, p: 4.9,
+      lmp_kr: true, lmp_kn: true,
+      kip_kr: false, kip_kn: false,
+      stk_kr: false, stk_kn: false,
+      auto: true
+    };
+
+    // Riwayat grafik (maksimal 20 titik)
+    const MAX_POINTS = 20;
+    const chartLabels = [];
+    const tempKiriHistory = [];
+    const tempKananHistory = [];
+    const powerHistory = [];
+    const voltageHistory = [];
+
+    // --- INISIALISASI CHART.JS ---
+    const commonGridColor = 'rgba(148, 163, 184, 0.1)';
+    const commonTickColor = '#94a3b8';
+
+    const tempChart = new Chart(document.getElementById('tempChart'), {
+      type: 'line',
+      data: {
+        labels: chartLabels,
+        datasets: [
+          {
+            label: 'Suhu Kamar Kiri (°C)',
+            data: tempKiriHistory,
+            borderColor: '#22d3ee',
+            backgroundColor: 'rgba(34, 211, 238, 0.12)',
+            borderWidth: 2.5,
+            tension: 0.35,
+            fill: true,
+            pointRadius: 2.5
+          },
+          {
+            label: 'Suhu Kamar Kanan (°C)',
+            data: tempKananHistory,
+            borderColor: '#fb7185',
+            backgroundColor: 'rgba(251, 113, 133, 0.10)',
+            borderWidth: 2.5,
+            tension: 0.35,
+            fill: true,
+            pointRadius: 2.5
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+        scales: {
+          x: { grid: { color: commonGridColor }, ticks: { color: commonTickColor, maxRotation: 0, autoSkip: true, maxTicksLimit: 7 } },
+          y: { grid: { color: commonGridColor }, ticks: { color: commonTickColor } }
+        }
+      }
+    });
+
+    const ldrChart = new Chart(document.getElementById('ldrChart'), {
+      type: 'bar',
+      data: {
+        labels: ['Kamar Kiri', 'Kamar Kanan'],
+        datasets: [{
+          label: 'Nilai LDR',
+          data: [0, 0],
+          backgroundColor: ['rgba(34, 211, 238, 0.7)', 'rgba(251, 191, 36, 0.7)'],
+          borderColor: ['#22d3ee', '#fbbf24'],
+          borderWidth: 1.5,
+          borderRadius: 10
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: '#cbd5e1', font: { weight: '600' } } },
+          y: { beginAtZero: true, max: 1024, grid: { color: commonGridColor }, ticks: { color: commonTickColor } }
+        }
+      }
+    });
+
+    const powerChart = new Chart(document.getElementById('powerChart'), {
+      type: 'line',
+      data: {
+        labels: chartLabels,
+        datasets: [
+          {
+            label: 'Daya Aktif (W)',
+            data: powerHistory,
+            borderColor: '#fbbf24',
+            backgroundColor: 'rgba(251, 191, 36, 0.12)',
+            borderWidth: 2.5,
+            tension: 0.35,
+            fill: true,
+            yAxisID: 'y'
+          },
+          {
+            label: 'Tegangan (V)',
+            data: voltageHistory,
+            borderColor: '#34d399',
+            borderWidth: 2,
+            borderDash: [5, 4],
+            tension: 0.3,
+            fill: false,
+            yAxisID: 'y1'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+        scales: {
+          x: { grid: { color: commonGridColor }, ticks: { color: commonTickColor, maxTicksLimit: 8 } },
+          y: { position: 'left', grid: { color: commonGridColor }, ticks: { color: '#fbbf24' }, title: { display: true, text: 'Watt', color: '#fbbf24' } },
+          y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#34d399' }, title: { display: true, text: 'Volt', color: '#34d399' } }
+        }
+      }
+    });
+
+    // --- FUNGSI NOTIFIKASI TOAST ---
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        success: 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200',
+        error: 'border-rose-500/40 bg-rose-950/90 text-rose-200',
+        info: 'border-cyan-500/40 bg-slate-900/95 text-cyan-100'
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto border rounded-xl px-4 py-2.5 text-xs font-medium shadow-xl backdrop-blur transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    // --- FUNGSI SALIN TEKS (COMPATIBLE IFRAME) ---
+    function copyText(elementId) {
+      const text = document.getElementById(elementId).textContent;
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('Berhasil disalin ke clipboard!', 'success');
+      } catch (e) {
+        showToast('Gagal menyalin teks.', 'error');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // --- UPDATE STATUS KONEKSI ---
+    function setConnectionStatus(mode, label) {
+      const dot = document.getElementById('connectionDot');
+      const text = document.getElementById('connectionText');
+      const badge = document.getElementById('connectionBadge');
+      text.textContent = label;
+      if (mode === 'online') {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+      } else if (mode === 'demo') {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-400';
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+      }
+    }
+
+    // --- RENDER DATA KE UI ---
+    function renderUI(data) {
+      currentData = { ...currentData, ...data };
+      const nowStr = new Date().toLocaleTimeString('id-ID', { hour12: false });
+      document.getElementById('lastUpdatedText').textContent = nowStr;
+
+      // Listrik Utama (PZEM-004T)
+      const v = Number(currentData.v) || 0;
+      const p = Number(currentData.p) || 0;
+      const currentA = v > 0 ? p / v : 0;
+
+      document.getElementById('valVoltage').textContent = v.toFixed(1);
+      document.getElementById('valPower').textContent = p.toFixed(1);
+      document.getElementById('valCurrent').textContent = currentA.toFixed(2);
+
+      // Gauge bar Tegangan (180V - 260V)
+      const vPercent = Math.min(100, Math.max(0, ((v - 180) / 80) * 100));
+      document.getElementById('voltageGaugeBar').style.width = `${vPercent}%`;
+      const vStatus = document.getElementById('voltageStatusText');
+      if (v >= 195 && v <= 245) {
+        vStatus.textContent = 'Normal';
+        vStatus.className = 'text-emerald-400 font-medium';
+      } else {
+        vStatus.textContent = v === 0 ? 'Mati' : 'Waspada';
+        vStatus.className = 'text-amber-400 font-medium';
+      }
+
+      // Gauge bar Daya (max 1000W)
+      const pPercent = Math.min(100, Math.max(0, (p / 1000) * 100));
+      document.getElementById('powerGaugeBar').style.width = `${pPercent}%`;
+      const pStatus = document.getElementById('powerLoadText');
+      if (p < 100) pStatus.textContent = 'Ringan';
+      else if (p < 500) pStatus.textContent = 'Sedang';
+      else pStatus.textContent = 'Tinggi';
+
+      // Sensor Kamar Kiri & Kanan
+      const tKr = Number(currentData.t_kr) || 0;
+      const hKr = Number(currentData.h_kr) || 0;
+      const lKr = Number(currentData.l_kr) || 0;
+      const tKn = Number(currentData.t_kn) || 0;
+      const hKn = Number(currentData.h_kn) || 0;
+      const lKn = Number(currentData.l_kn) || 0;
+
+      document.getElementById('valTKr').textContent = tKr.toFixed(1);
+      document.getElementById('valHKr').textContent = hKr.toFixed(1);
+      document.getElementById('valLKr').textContent = Math.round(lKr);
+      document.getElementById('valTKn').textContent = tKn.toFixed(1);
+      document.getElementById('valHKn').textContent = hKn.toFixed(1);
+      document.getElementById('valLKn').textContent = Math.round(lKn);
+
+      // Safe-State Indicator (>= 55°C)
+      const maxTemp = Math.max(tKr, tKn);
+      const safeBanner = document.getElementById('safeStateBanner');
+      const safeCard = document.getElementById('safeStateCard');
+      const safeBadge = document.getElementById('safeStateBadgeText');
+      const safeIconBg = document.getElementById('safeStateIconBg');
+      const safeIcon = document.getElementById('safeStateIcon');
+
+      if (maxTemp >= 55) {
+        safeBanner.classList.remove('hidden');
+        document.getElementById('safeStateTempText').textContent = maxTemp.toFixed(1);
+        safeCard.className = 'glass-card rounded-2xl p-4 sm:p-5 relative overflow-hidden border border-rose-500/60 shadow-lg shadow-rose-900/20';
+        safeBadge.textContent = 'BAHAYA';
+        safeBadge.className = 'text-2xl font-extrabold text-rose-400 animate-pulse';
+        safeIconBg.className = 'w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center';
+        safeIcon.className = 'w-4 h-4 text-rose-400';
+      } else {
+        safeBanner.classList.add('hidden');
+        safeCard.className = 'glass-card rounded-2xl p-4 sm:p-5 relative overflow-hidden border border-emerald-500/25';
+        safeBadge.textContent = 'AMAN';
+        safeBadge.className = 'text-2xl font-extrabold text-emerald-400';
+        safeIconBg.className = 'w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center';
+        safeIcon.className = 'w-4 h-4 text-emerald-400';
+      }
+
+      // Mode Auto vs Manual
+      const isAuto = currentData.auto !== false;
+      document.getElementById('toggleAutoMode').checked = isAuto;
+      const modeLabel = document.getElementById('modeLabelText');
+      modeLabel.textContent = isAuto ? 'Otomatis' : 'Manual';
+      modeLabel.className = isAuto ? 'text-xs font-bold text-cyan-400 mt-0.5 leading-none' : 'text-xs font-bold text-amber-400 mt-0.5 leading-none';
+
+      ['autoBadgeKiri', 'autoBadgeKanan'].forEach(id => {
+        const el = document.getElementById(id);
+        if (isAuto) {
+          el.innerHTML = '<i data-lucide="sparkles" class="w-3 h-3"></i> Lampu & Kipas: Auto';
+          el.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30';
+        } else {
+          el.innerHTML = '<i data-lucide="hand" class="w-3 h-3"></i> Lampu & Kipas: Manual';
+          el.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+        }
+      });
+
+      // Update tiap switch perangkat
+      const devices = ['lmp_kr', 'kip_kr', 'stk_kr', 'lmp_kn', 'kip_kn', 'stk_kn'];
+      devices.forEach(key => {
+        const isOn = Boolean(currentData[key]);
+        const sw = document.getElementById(`sw_${key}`);
+        const statusEl = document.getElementById(`status_${key}`);
+        const iconBg = document.getElementById(`iconBg_${key}`);
+        const icon = document.getElementById(`icon_${key}`);
+
+        sw.checked = isOn;
+        if (key.startsWith('lmp_') || key.startsWith('kip_')) {
+          sw.disabled = isAuto;
+          statusEl.textContent = (isOn ? 'Menyala' : 'Mati') + (isAuto ? ' • Auto Sensor' : ' • Manual');
+        } else {
+          statusEl.textContent = (isOn ? 'Menyala' : 'Mati') + ' • Kontrol Bebas';
+        }
+
+        if (isOn) {
+          if (key.startsWith('lmp_')) {
+            iconBg.className = 'w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center transition-colors';
+            icon.className = 'w-4 h-4 text-amber-400';
+          } else if (key.startsWith('kip_')) {
+            iconBg.className = 'w-9 h-9 rounded-lg bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center transition-colors';
+            icon.className = 'w-4 h-4 text-cyan-400 animate-spin';
+          } else {
+            iconBg.className = 'w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center transition-colors';
+            icon.className = 'w-4 h-4 text-emerald-400';
+          }
+        } else {
+          iconBg.className = 'w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center transition-colors';
+          icon.className = 'w-4 h-4 text-slate-400';
+        }
+      });
+
+      // Update Log JSON
+      document.getElementById('rawJsonOutput').textContent = JSON.stringify(currentData, null, 2);
+
+      // Update Grafik Riwayat
+      chartLabels.push(nowStr);
+      tempKiriHistory.push(tKr);
+      tempKananHistory.push(tKn);
+      powerHistory.push(p);
+      voltageHistory.push(v);
+
+      if (chartLabels.length > MAX_POINTS) {
+        chartLabels.shift();
+        tempKiriHistory.shift();
+        tempKananHistory.shift();
+        powerHistory.shift();
+        voltageHistory.shift();
+      }
+
+      tempChart.update('none');
+      powerChart.update('none');
+      ldrChart.data.datasets[0].data = [lKr, lKn];
+      ldrChart.update('none');
+
+      lucide.createIcons();
+    }
+
+    // --- GENERATOR DATA SIMULASI (DEMO MODE) ---
+    function generateDemoData() {
+      const jitter = (val, range) => +(val + (Math.random() - 0.5) * range).toFixed(1);
+      const tKr = Math.max(24, Math.min(35, jitter(currentData.t_kr || 28.5, 0.8)));
+      const tKn = Math.max(24, Math.min(35, jitter(currentData.t_kn || 28.2, 0.8)));
+      const activeCount = ['lmp_kr', 'lmp_kn', 'kip_kr', 'kip_kn', 'stk_kr', 'stk_kn'].filter(k => currentData[k]).length;
+      const basePower = +(activeCount * 12.5 + 2.1 + Math.random() * 1.5).toFixed(1);
+
+      return {
+        ...currentData,
+        t_kr: tKr,
+        h_kr: Math.max(40, Math.min(95, jitter(currentData.h_kr || 80, 1.5))),
+        l_kr: Math.max(20, Math.min(950, Math.round((currentData.l_kr || 150) + (Math.random() - 0.5) * 40))),
+        t_kn: tKn,
+        h_kn: Math.max(40, Math.min(95, jitter(currentData.h_kn || 83, 1.5))),
+        l_kn: Math.max(20, Math.min(950, Math.round((currentData.l_kn || 220) + (Math.random() - 0.5) * 40))),
+        v: Math.max(215, Math.min(245, jitter(currentData.v || 233.8, 1.6))),
+        p: basePower
+      };
+    }
+
+    // --- AMBIL DATA DARI FIREBASE ---
+    async function fetchSensorData() {
+      if (isDemoMode) {
+        setConnectionStatus('demo', 'Demo Mode');
+        renderUI(generateDemoData());
+        return;
+      }
+
+      try {
+        const res = await fetch(firebaseUrl, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data || typeof data !== 'object') {
+          throw new Error('Data kosong di Firebase');
+        }
+        setConnectionStatus('online', 'Online Firebase');
+        renderUI(data);
+      } catch (err) {
+        setConnectionStatus('offline', 'Offline / Gagal');
+        console.warn('Gagal mengambil data Firebase:', err);
+      }
+    }
+
+    // --- KIRIM PERINTAH KONTROL (PATCH KE FIREBASE) ---
+    async function sendControlPatch(payloadObj) {
+      document.getElementById('lastMqttPayload').textContent = JSON.stringify(payloadObj);
+
+      if (isDemoMode) {
+        renderUI({ ...currentData, ...payloadObj });
+        showToast(`Demo: ${JSON.stringify(payloadObj)}`, 'success');
+        return;
+      }
+
+      try {
+        const res = await fetch(firebaseUrl, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payloadObj)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        renderUI({ ...currentData, ...payloadObj });
+        showToast('Perintah berhasil dikirim ke Firebase!', 'success');
+      } catch (err) {
+        showToast('Gagal mengirim perintah ke Firebase.', 'error');
+      }
+    }
+
+    // --- EVENT LISTENERS ---
+    document.getElementById('toggleAutoMode').addEventListener('change', (e) => {
+      sendControlPatch({ auto: e.target.checked });
+    });
+
+    document.querySelectorAll('.device-switch').forEach(sw => {
+      sw.addEventListener('change', (e) => {
+        const key = e.target.dataset.key;
+        sendControlPatch({ [key]: e.target.checked });
+      });
+    });
+
+    document.getElementById('btnManualRefresh').addEventListener('click', () => {
+      fetchSensorData();
+      showToast('Data diperbarui', 'info');
+    });
+
+    document.getElementById('btnTogglePause').addEventListener('click', () => {
+      isPaused = !isPaused;
+      const icon = document.getElementById('pauseIcon');
+      icon.setAttribute('data-lucide', isPaused ? 'play' : 'pause');
+      lucide.createIcons();
+      showToast(isPaused ? 'Auto-refresh dijeda' : 'Auto-refresh dilanjutkan', 'info');
+    });
+
+    // Collapsible Panel Log & MQTT
+    document.getElementById('btnToggleDebugPanel').addEventListener('click', () => {
+      const body = document.getElementById('debugPanelBody');
+      const chevron = document.getElementById('debugChevron');
+      body.classList.toggle('hidden');
+      chevron.classList.toggle('rotate-180');
+    });
+
+    // Modal Pengaturan
+    const settingsModal = document.getElementById('settingsModal');
+    const openSettings = () => {
+      document.getElementById('inputFirebaseUrl').value = firebaseUrl;
+      document.getElementById('inputInterval').value = pollIntervalSec;
+      document.getElementById('toggleDemoMode').checked = isDemoMode;
+      settingsModal.classList.remove('hidden');
+    };
+    const closeSettings = () => settingsModal.classList.add('hidden');
+
+    document.getElementById('btnOpenSettings').addEventListener('click', openSettings);
+    document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
+    document.getElementById('btnCancelSettings').addEventListener('click', closeSettings);
+
+    document.getElementById('btnSaveSettings').addEventListener('click', () => {
+      const newUrl = document.getElementById('inputFirebaseUrl').value.trim();
+      const newInterval = Math.max(1, Math.min(60, parseInt(document.getElementById('inputInterval').value, 10) || 3));
+      const newDemo = document.getElementById('toggleDemoMode').checked;
+
+      if (newUrl) firebaseUrl = newUrl;
+      pollIntervalSec = newInterval;
+      isDemoMode = newDemo;
+
+      localStorage.setItem('sr_firebase_url', firebaseUrl);
+      localStorage.setItem('sr_interval', String(pollIntervalSec));
+      localStorage.setItem('sr_demo_mode', String(isDemoMode));
+
+      closeSettings();
+      restartPolling();
+      showToast('Pengaturan disimpan!', 'success');
+    });
+
+    // Polling Loop
+    function restartPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      fetchSensorData();
+      pollTimer = setInterval(() => {
+        if (!isPaused) fetchSensorData();
+      }, pollIntervalSec * 1000);
+    }
+
+    // Mulai saat halaman siap
+    window.addEventListener('load', () => {
+      restartPolling();
+    });
+  </script>
+</body>
+</html>
